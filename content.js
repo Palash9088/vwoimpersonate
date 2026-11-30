@@ -1503,6 +1503,7 @@ function initializeModal() {
                       <span>Other</span>
                     </label>
                   </div>
+                  <input type="text" id="grantReasonDetails" class="vwo-input" placeholder="Optional details (e.g. account notes)" autocomplete="off">
                   <input type="text" id="grantReason" class="vwo-input" placeholder="e.g. QF-20123" style="display:none" autocomplete="off">
                 </div>
                 <div class="vwo-form vwo-grant-impersonate-opt">
@@ -2517,9 +2518,15 @@ function initializeModal() {
     const permissionId = document.getElementById('grantPermissionId').value.trim() || '0';
     const reasonOption = document.querySelector('input[name="grantReasonOption"]:checked');
     const customReason = document.getElementById('grantReason').value.trim();
-    const reason = reasonOption && reasonOption.value !== 'other'
-      ? reasonOption.value.trim()
-      : customReason;
+    const reasonDetailsEl = document.getElementById('grantReasonDetails');
+    const reasonDetails = reasonDetailsEl ? reasonDetailsEl.value.trim() : '';
+    let reason = '';
+    if (reasonOption && reasonOption.value !== 'other') {
+      const baseReason = reasonOption.value.trim() || 'Migration Check';
+      reason = reasonDetails ? `${baseReason} - ${reasonDetails}` : baseReason;
+    } else {
+      reason = customReason;
+    }
     const alsoImpersonate = !!(alsoImpersonateEl && alsoImpersonateEl.checked);
     const validity = '14';
 
@@ -2609,14 +2616,20 @@ function initializeModal() {
   }
 
   const grantReasonInput = document.getElementById('grantReason');
+  const grantReasonDetails = document.getElementById('grantReasonDetails');
   const grantReasonRadios = document.querySelectorAll('input[name="grantReasonOption"]');
   function syncGrantReasonInput() {
-    if (!grantReasonInput) return;
     const selected = document.querySelector('input[name="grantReasonOption"]:checked');
     const isOther = !!(selected && selected.value === 'other');
-    grantReasonInput.style.display = isOther ? '' : 'none';
-    grantReasonInput.required = isOther;
-    if (isOther) grantReasonInput.focus();
+    if (grantReasonInput) {
+      grantReasonInput.style.display = isOther ? '' : 'none';
+      grantReasonInput.required = isOther;
+      if (isOther) grantReasonInput.focus();
+    }
+    if (grantReasonDetails) {
+      grantReasonDetails.style.display = isOther ? 'none' : '';
+      grantReasonDetails.required = false;
+    }
   }
   grantReasonRadios.forEach((radio) => {
     radio.addEventListener('change', syncGrantReasonInput);
