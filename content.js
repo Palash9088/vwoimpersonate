@@ -868,16 +868,16 @@ const floatingButtonHTML = `
       <button id="floatingButton">Debugger (⌘⇧E)</button>
       <div class="vwo-dock-quick-nav" id="vwoDockQuickNav">
         <div class="vwo-dock-quick-title">Quick links</div>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations (⌥1)">
-          <span class="vwo-dock-num">⌥1</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations (1 or ⌥1)">
+          <span class="vwo-dock-num">1</span>
           <span>Integrations</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation (⌥2)">
-          <span class="vwo-dock-num">⌥2</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation (2 or ⌥2)">
+          <span class="vwo-dock-num">2</span>
           <span>Experimentation</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload (⌥3)">
-          <span class="vwo-dock-num">⌥3</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload (3 or ⌥3)">
+          <span class="vwo-dock-num">3</span>
           <span>Clear caches</span>
         </button>
       </div>
@@ -1182,13 +1182,13 @@ const floatingButtonCSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
+  min-width: 18px;
   height: 18px;
   padding: 0 4px;
   border-radius: 4px;
   background: #fff;
   color: #372183;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -2954,8 +2954,9 @@ document.addEventListener('keydown', function (event) {
   } else if (event.altKey && event.key === 'd') {
     event.preventDefault();
     VWoImpLoginData.impersonateDefaultAccount();
-  } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-    // Require Alt for dock quick actions; never while the debugger modal is open
+  } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    // Dock quick actions: bare 1/2/3 or ⌥1/⌥2/⌥3 while dock is open.
+    // Never while the debugger modal is open or while typing in a field.
     const modal = document.getElementById('vwoImpersonateDebugger');
     const modalOpen = modal && modal.style.display === 'block';
     if (modalOpen) return;
