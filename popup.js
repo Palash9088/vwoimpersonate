@@ -27,6 +27,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   if (clearCacheButton) {
     clearCacheButton.addEventListener('click', function () {
+      const confirmed = window.confirm(
+        'Clear VWO/Wingify caches, cookies, and site data?\n\nThis will log you out of testapps and requires signing in again.'
+      );
+      if (!confirmed) return;
+
       clearCacheButton.disabled = true;
       cacheStatusMessage.textContent = 'Clearing caches…';
       cacheStatusMessage.className = 'success-message';
