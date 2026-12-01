@@ -868,16 +868,16 @@ const floatingButtonHTML = `
       <button id="floatingButton">Debugger (⌘⇧E)</button>
       <div class="vwo-dock-quick-nav" id="vwoDockQuickNav">
         <div class="vwo-dock-quick-title">Quick links</div>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations (⌥1)">
-          <span class="vwo-dock-num">⌥1</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations (1 or ⌥1)">
+          <span class="vwo-dock-num">1</span>
           <span>Integrations</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation (⌥2)">
-          <span class="vwo-dock-num">⌥2</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation (2 or ⌥2)">
+          <span class="vwo-dock-num">2</span>
           <span>Experimentation</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload (⌥3)">
-          <span class="vwo-dock-num">⌥3</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload (3 or ⌥3)">
+          <span class="vwo-dock-num">3</span>
           <span>Clear caches</span>
         </button>
       </div>
@@ -1182,13 +1182,13 @@ const floatingButtonCSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
+  min-width: 18px;
   height: 18px;
   padding: 0 4px;
   border-radius: 4px;
   background: #fff;
   color: #372183;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -1279,15 +1279,8 @@ function openModal() {
     document.body.style.overflow = 'hidden';
   }
 
-  // Focus account ID so typed digits go into the input, not dock shortcuts
-  const accountIdInput = document.getElementById('accountIdInput');
-  if (accountIdInput) {
-    try {
-      accountIdInput.focus({ preventScroll: true });
-    } catch (_) {
-      accountIdInput.focus();
-    }
-  }
+  // Do not autofocus account ID — that steals 1/2/3 dock shortcuts.
+  // Click the field (or Tab to it) when typing an ID; shortcuts stay available otherwise.
 
   readClipboardOnce();
 
@@ -2939,8 +2932,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     updateImpersonateButtonsVisibility();
     showImpersonateStatus();
   } else if (message.action === 'openModal') {
-    // Do not open the side dock with the modal — dock shortcuts must not run while typing an account ID
     openModal();
+    openSideDock();
     sendResponse({ success: true });
   }
 });
@@ -2949,24 +2942,23 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 document.addEventListener('keydown', function (event) {
   // Check if the key combination matches the desired shortcut (e.g., Ctrl + Shift + K)
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'e') {
-    // Modal only — keep dock closed so quick-actions cannot fire while impersonating
     openModal();
+    openSideDock();
   } else if (event.altKey && event.key === 'd') {
     event.preventDefault();
     VWoImpLoginData.impersonateDefaultAccount();
-  } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-    // Require Alt for dock quick actions; never while the debugger modal is open
-    const modal = document.getElementById('vwoImpersonateDebugger');
-    const modalOpen = modal && modal.style.display === 'block';
-    if (modalOpen) return;
-
+  } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    // 1/2/3 (or ⌥1/⌥2/⌥3) while modal or dock is open.
+    // Skip only when typing in a field so account IDs can still be entered safely.
     const tag = (event.target && event.target.tagName) ? event.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target.isContentEditable) {
       return;
     }
     const dock = document.getElementById('vwoImpSideDock');
+    const modal = document.getElementById('vwoImpersonateDebugger');
     const dockOpen = dock && dock.classList.contains('vwo-open');
-    if (dockOpen && runDockQuickAction(event.key)) {
+    const modalOpen = modal && modal.style.display === 'block';
+    if ((dockOpen || modalOpen) && runDockQuickAction(event.key)) {
       event.preventDefault();
     }
   }
