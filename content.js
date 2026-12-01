@@ -204,9 +204,13 @@ let VWoImpLoginData = {
   // Impersonation must be a top-level /access navigation so the server can set the
   // session cookie. Soft fetch+hash (used briefly to avoid loader flash) breaks on
   // app.wingify.com / app.vwo.com because the SPA keeps the old in-memory session.
+  // Prefer chrome.tabs.update (same as typing /access in the omnibox) over
+  // in-page location.assign — SPA listeners / open modal state can interfere.
   switchAccount: function (accountId) {
     const id = String(accountId || '').trim();
     if (!id) return;
+    if (window.__vwoImpNavigatingAccess) return;
+    window.__vwoImpNavigatingAccess = true;
 
     updateAccountSettings(id);
     window.__vwoImpSwitching = true;
@@ -214,9 +218,33 @@ let VWoImpLoginData = {
     if (typeof closeModal === 'function') {
       try { closeModal(); } catch (_) {}
     }
+    const dock = document.getElementById('vwoImpSideDock');
+    if (dock) dock.classList.remove('vwo-open');
 
     const accessUrl = `${getVwoBaseUrl()}access?accountId=${encodeURIComponent(id)}`;
-    window.location.assign(accessUrl);
+
+    const fallbackAssign = () => {
+      try {
+        window.location.assign(accessUrl);
+      } catch (_) {
+        window.location.href = accessUrl;
+      }
+    };
+
+    if (!isExtensionContextValid()) {
+      fallbackAssign();
+      return;
+    }
+
+    chrome.runtime.sendMessage(
+      { action: 'navigateAccess', url: accessUrl },
+      function (response) {
+        if (chrome.runtime.lastError || !response || !response.success) {
+          fallbackAssign();
+        }
+        // On success the tab navigates away; flag resets on next page load.
+      }
+    );
   },
   impersonateDefaultAccount: function() {
     chrome.storage.local.get(['defaultAccountId'], function(result) {
@@ -840,16 +868,16 @@ const floatingButtonHTML = `
       <button id="floatingButton">Debugger (⌘⇧E)</button>
       <div class="vwo-dock-quick-nav" id="vwoDockQuickNav">
         <div class="vwo-dock-quick-title">Quick links</div>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations">
-          <span class="vwo-dock-num">1</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="1" id="vwoQuickIntegrations" title="Open Integrations (⌥1)">
+          <span class="vwo-dock-num">⌥1</span>
           <span>Integrations</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation">
-          <span class="vwo-dock-num">2</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="2" id="vwoQuickExperimentation" title="Open Web Experimentation (⌥2)">
+          <span class="vwo-dock-num">⌥2</span>
           <span>Experimentation</span>
         </button>
-        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload">
-          <span class="vwo-dock-num">3</span>
+        <button type="button" class="vwo-dock-quick-btn" data-quick="3" id="vwoQuickClearCaches" title="Clear VWO/Wingify caches, cookies, and site data, then hard-reload (⌥3)">
+          <span class="vwo-dock-num">⌥3</span>
           <span>Clear caches</span>
         </button>
       </div>
@@ -1154,13 +1182,15 @@ const floatingButtonCSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
+  min-width: 26px;
   height: 18px;
+  padding: 0 4px;
   border-radius: 4px;
   background: #fff;
   color: #372183;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 #vwoExitImpersonateBtn {
@@ -1247,6 +1277,16 @@ function openModal() {
   if (modal) {
     modal.style.display = 'block';
     document.body.style.overflow = 'hidden';
+  }
+
+  // Focus account ID so typed digits go into the input, not dock shortcuts
+  const accountIdInput = document.getElementById('accountIdInput');
+  if (accountIdInput) {
+    try {
+      accountIdInput.focus({ preventScroll: true });
+    } catch (_) {
+      accountIdInput.focus();
+    }
   }
 
   readClipboardOnce();
@@ -2783,6 +2823,11 @@ async function clearPageCachesLocally() {
 }
 
 function clearVwoCachesAndReload() {
+  const confirmed = window.confirm(
+    'Clear VWO/Wingify caches, cookies, and site data?\n\nThis will log you out of testapps and requires signing in again.'
+  );
+  if (!confirmed) return;
+
   if (typeof closeModal === 'function') {
     try { closeModal(); } catch (_) {}
   }
@@ -2894,8 +2939,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     updateImpersonateButtonsVisibility();
     showImpersonateStatus();
   } else if (message.action === 'openModal') {
+    // Do not open the side dock with the modal — dock shortcuts must not run while typing an account ID
     openModal();
-    openSideDock();
     sendResponse({ success: true });
   }
 });
@@ -2904,23 +2949,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 document.addEventListener('keydown', function (event) {
   // Check if the key combination matches the desired shortcut (e.g., Ctrl + Shift + K)
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'e') {
-    // Perform the desired action when the shortcut is triggered
+    // Modal only — keep dock closed so quick-actions cannot fire while impersonating
     openModal();
-    openSideDock();
   } else if (event.altKey && event.key === 'd') {
     event.preventDefault();
     VWoImpLoginData.impersonateDefaultAccount();
-  } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-    // Number shortcuts while dock/modal is available (skip when typing in inputs)
+  } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    // Require Alt for dock quick actions; never while the debugger modal is open
+    const modal = document.getElementById('vwoImpersonateDebugger');
+    const modalOpen = modal && modal.style.display === 'block';
+    if (modalOpen) return;
+
     const tag = (event.target && event.target.tagName) ? event.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target.isContentEditable) {
       return;
     }
     const dock = document.getElementById('vwoImpSideDock');
-    const modal = document.getElementById('vwoImpersonateDebugger');
     const dockOpen = dock && dock.classList.contains('vwo-open');
-    const modalOpen = modal && modal.style.display === 'block';
-    if ((dockOpen || modalOpen) && runDockQuickAction(event.key)) {
+    if (dockOpen && runDockQuickAction(event.key)) {
       event.preventDefault();
     }
   }

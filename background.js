@@ -415,6 +415,42 @@ async function clearPageStorageInTab(tabId) {
 }
 
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
+  if (request.action === 'navigateAccess') {
+    const url = request.url;
+    const tabId = sender.tab && sender.tab.id;
+    if (!url || !tabId) {
+      sendResponse({ success: false, error: 'Missing url or tab' });
+      return false;
+    }
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') {
+        sendResponse({ success: false, error: 'Refusing non-HTTPS access URL' });
+        return false;
+      }
+      if (!/\/access\/?/i.test(parsed.pathname)) {
+        sendResponse({ success: false, error: 'Refusing non-access URL' });
+        return false;
+      }
+      if (!(parsed.hostname.endsWith('vwo.com') || parsed.hostname.endsWith('wingify.com'))) {
+        sendResponse({ success: false, error: 'Refusing non-VWO host' });
+        return false;
+      }
+    } catch (error) {
+      sendResponse({ success: false, error: error.message || String(error) });
+      return false;
+    }
+
+    chrome.tabs.update(tabId, { url }, () => {
+      if (chrome.runtime.lastError) {
+        sendResponse({ success: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      sendResponse({ success: true });
+    });
+    return true;
+  }
+
   if (request.action === 'clearVwoCaches') {
     const extra = [];
     if (request.origin) extra.push(request.origin);

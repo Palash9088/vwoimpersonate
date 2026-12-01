@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "VWO Impersonate",
-    "version": "1.27",
+    "version": "1.29",
     "description": "VWO Account Impersonate Switcher with Default Account Support",
     "permissions": ["storage", "declarativeContent", "activeTab", "scripting", "tabs", "browsingData"],
     "host_permissions": [
@@ -32,7 +32,12 @@
     "content_scripts": [
       {
         "matches": ["*://app.vwo.com/*", "*://*.vwo.com/*", "*://app.wingify.com/*", "*://*.wingify.com/*"],
-        "exclude_matches": ["*://app.vwo.com/access*", "*://app.wingify.com/access*"],
+        "exclude_matches": [
+          "*://app.vwo.com/access*",
+          "*://*.vwo.com/access*",
+          "*://app.wingify.com/access*",
+          "*://*.wingify.com/access*"
+        ],
         "js": ["content.js"],
         "run_at": "document_end"
       },
