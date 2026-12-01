@@ -204,9 +204,13 @@ let VWoImpLoginData = {
   // Impersonation must be a top-level /access navigation so the server can set the
   // session cookie. Soft fetch+hash (used briefly to avoid loader flash) breaks on
   // app.wingify.com / app.vwo.com because the SPA keeps the old in-memory session.
+  // Prefer chrome.tabs.update (same as typing /access in the omnibox) over
+  // in-page location.assign — SPA listeners / open modal state can interfere.
   switchAccount: function (accountId) {
     const id = String(accountId || '').trim();
     if (!id) return;
+    if (window.__vwoImpNavigatingAccess) return;
+    window.__vwoImpNavigatingAccess = true;
 
     updateAccountSettings(id);
     window.__vwoImpSwitching = true;
@@ -214,9 +218,33 @@ let VWoImpLoginData = {
     if (typeof closeModal === 'function') {
       try { closeModal(); } catch (_) {}
     }
+    const dock = document.getElementById('vwoImpSideDock');
+    if (dock) dock.classList.remove('vwo-open');
 
     const accessUrl = `${getVwoBaseUrl()}access?accountId=${encodeURIComponent(id)}`;
-    window.location.assign(accessUrl);
+
+    const fallbackAssign = () => {
+      try {
+        window.location.assign(accessUrl);
+      } catch (_) {
+        window.location.href = accessUrl;
+      }
+    };
+
+    if (!isExtensionContextValid()) {
+      fallbackAssign();
+      return;
+    }
+
+    chrome.runtime.sendMessage(
+      { action: 'navigateAccess', url: accessUrl },
+      function (response) {
+        if (chrome.runtime.lastError || !response || !response.success) {
+          fallbackAssign();
+        }
+        // On success the tab navigates away; flag resets on next page load.
+      }
+    );
   },
   impersonateDefaultAccount: function() {
     chrome.storage.local.get(['defaultAccountId'], function(result) {
@@ -2911,8 +2939,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     updateImpersonateButtonsVisibility();
     showImpersonateStatus();
   } else if (message.action === 'openModal') {
+    // Do not open the side dock with the modal — dock shortcuts must not run while typing an account ID
     openModal();
-    openSideDock();
     sendResponse({ success: true });
   }
 });
@@ -2921,23 +2949,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 document.addEventListener('keydown', function (event) {
   // Check if the key combination matches the desired shortcut (e.g., Ctrl + Shift + K)
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'e') {
-    // Perform the desired action when the shortcut is triggered
+    // Modal only — keep dock closed so quick-actions cannot fire while impersonating
     openModal();
-    openSideDock();
   } else if (event.altKey && event.key === 'd') {
     event.preventDefault();
     VWoImpLoginData.impersonateDefaultAccount();
   } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-    // Require Alt for dock quick actions so bare 1/2/3 never clear cookies while typing
+    // Require Alt for dock quick actions; never while the debugger modal is open
+    const modal = document.getElementById('vwoImpersonateDebugger');
+    const modalOpen = modal && modal.style.display === 'block';
+    if (modalOpen) return;
+
     const tag = (event.target && event.target.tagName) ? event.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target.isContentEditable) {
       return;
     }
     const dock = document.getElementById('vwoImpSideDock');
-    const modal = document.getElementById('vwoImpersonateDebugger');
     const dockOpen = dock && dock.classList.contains('vwo-open');
-    const modalOpen = modal && modal.style.display === 'block';
-    if ((dockOpen || modalOpen) && runDockQuickAction(event.key)) {
+    if (dockOpen && runDockQuickAction(event.key)) {
       event.preventDefault();
     }
   }
