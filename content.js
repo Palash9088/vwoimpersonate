@@ -1338,6 +1338,7 @@ function initializeModal() {
         <button class="vwo-tablink active" data-tab="debugger">Debugger</button>
         <button class="vwo-tablink" data-tab="login-response">/login Response</button>
         <button class="vwo-tablink" data-tab="account-verify">IP &amp; Timezone</button>
+        <button class="vwo-tablink" data-tab="campaign-integrations">Campaigns &amp; Integrations</button>
         <button class="vwo-tablink" data-tab="converter">Timezone Converter</button>
         <button class="vwo-tablink" data-tab="grant-access">Grant Access</button>
       </div>
@@ -1432,6 +1433,31 @@ function initializeModal() {
             <summary>Raw /account JSON</summary>
             <pre id="vwoAccountVerifyResponse" class="vwo-json-viewer" style="margin-top:8px;max-height:220px">—</pre>
           </details>
+        </div>
+
+        <!-- Campaigns & Integrations Tab -->
+        <div id="campaign-integrations-tab" class="vwo-tab-content">
+          <div class="vwo-verify-actions">
+            <button type="button" id="vwoRefreshCampInt" class="vwo-btn vwo-btn-blue">↻ Fetch</button>
+            <button type="button" id="vwoCopyCampInt" class="vwo-btn vwo-btn-outline">Copy JSON</button>
+            <label class="vwo-ci-toggle"><input type="checkbox" id="vwoCampIntIncludePaused"> Include paused / not started</label>
+            <span id="vwoCampIntFetchTime" class="vwo-fetch-time"></span>
+          </div>
+          <div id="vwoCampIntStatus" class="vwo-ci-status">Open this tab to load data.</div>
+
+          <div class="vwo-panel-title">Account Integrations <span id="vwoAccIntCount" class="vwo-optional"></span></div>
+          <div id="vwoAccIntList" class="vwo-ci-box"><div class="vwo-ff-empty">No data yet</div></div>
+
+          <div class="vwo-panel-title" style="margin-top:14px">Integration Usage in Campaigns</div>
+          <div id="vwoIntUsageList" class="vwo-ci-box"><div class="vwo-ff-empty">No data yet</div></div>
+
+          <div class="vwo-panel-title" style="margin-top:14px">Running Campaigns <span id="vwoRunningCampCount" class="vwo-optional"></span></div>
+          <div class="vwo-ci-table-wrap">
+            <table class="vwo-ci-table">
+              <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Status</th><th>Integrations</th></tr></thead>
+              <tbody id="vwoRunningCampBody"><tr><td colspan="5" class="vwo-ff-empty">No data yet</td></tr></tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Timezone Converter Tab -->
@@ -1634,9 +1660,11 @@ function initializeModal() {
       background: #f6f6f8;
       border-bottom: 1px solid #e0e0e8;
       flex-shrink: 0;
+      overflow-x: auto;
     }
     .vwo-tablink {
-      flex: 1;
+      flex: 1 0 auto;
+      white-space: nowrap;
       background: none;
       border: none;
       border-bottom: 3px solid transparent;
@@ -2024,6 +2052,70 @@ function initializeModal() {
       word-break: break-all;
     }
     .vwo-verify-list li:last-child { border-bottom: none; }
+
+    /* Campaigns & Integrations tab */
+    .vwo-ci-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #555;
+      cursor: pointer;
+    }
+    .vwo-ci-status { font-size: 12px; color: #666; margin-bottom: 12px; }
+    .vwo-ci-error, .vwo-ci-status.vwo-ci-error { color: #c62828; }
+    .vwo-ci-box {
+      margin-top: 6px;
+      max-height: 200px;
+      overflow: auto;
+      border: 1px solid #e8e8f0;
+      border-radius: 8px;
+      background: #fafafa;
+      padding: 6px 10px;
+    }
+    .vwo-ci-int {
+      padding: 6px 0;
+      border-bottom: 1px solid #eee;
+      font-size: 12px;
+    }
+    .vwo-ci-int:last-child { border-bottom: none; }
+    .vwo-ci-int-name { font-weight: 600; color: #333; }
+    .vwo-ci-int-meta { color: #888; font-size: 11px; margin-left: 6px; }
+    .vwo-ci-connectors { margin: 4px 0 0 12px; color: #555; font-size: 11px; }
+    .vwo-ci-chip {
+      display: inline-block;
+      padding: 1px 7px;
+      margin: 1px 4px 1px 0;
+      border-radius: 10px;
+      background: #ece8fb;
+      color: #372183;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .vwo-ci-chip.vwo-ci-chip-legacy { background: #fff3e0; color: #8a4b00; }
+    .vwo-ci-chip.vwo-ci-chip-off { background: #eee; color: #888; }
+    .vwo-ci-table-wrap {
+      margin-top: 6px;
+      max-height: 320px;
+      overflow: auto;
+      border: 1px solid #e8e8f0;
+      border-radius: 8px;
+    }
+    .vwo-ci-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .vwo-ci-table th {
+      position: sticky;
+      top: 0;
+      background: #f3f1fb;
+      text-align: left;
+      padding: 7px 10px;
+      font-weight: 700;
+      color: #372183;
+      border-bottom: 1px solid #e0dcf3;
+    }
+    .vwo-ci-table td { padding: 7px 10px; border-bottom: 1px solid #eee; vertical-align: top; }
+    .vwo-ci-table tr:last-child td { border-bottom: none; }
+    .vwo-ci-table a { color: #5130C1; text-decoration: none; }
+    .vwo-ci-table a:hover { text-decoration: underline; }
   `;
 
   const modalStyleTag = document.createElement('style');
@@ -2051,8 +2143,289 @@ function initializeModal() {
       document.getElementById(tabId).classList.add('active');
       if (this.dataset.tab === 'login-response') fetchAndShowLoginResponse();
       if (this.dataset.tab === 'account-verify') initAccountVerifyTab();
+      if (this.dataset.tab === 'campaign-integrations') initCampaignIntegrationsTab();
       if (this.dataset.tab === 'grant-access') initGrantAccessTab();
     });
+  });
+
+  // Campaigns & Integrations tab
+  // Endpoints mirror migration-validator: GET /campaign (list), GET /campaign/:id, GET /omni/account-integrations
+  const CAMPAIGN_TYPES = ['ab', 'experience', 'split', 'targeting', 'multivariate'];
+  const CAMPAIGN_DETAIL_CONCURRENCY = 4;
+  let vwoCampIntData = null;
+  let vwoCampIntLoading = false;
+
+  function extractCampaignItems(data) {
+    if (Array.isArray(data)) return data;
+    if (!data || typeof data !== 'object') return [];
+    const arr = data.data || data.campaigns || (data._embedded && data._embedded.items);
+    return Array.isArray(arr) ? arr : [];
+  }
+
+  function extractOmniIntegrations(body) {
+    if (Array.isArray(body)) return body;
+    if (!body || typeof body !== 'object') return [];
+    if (Array.isArray(body.accountIntegrations)) return body.accountIntegrations;
+    const success = body.success;
+    if (success && typeof success === 'object') {
+      if (Array.isArray(success.accountIntegrations)) return success.accountIntegrations;
+      if (Array.isArray(success.data)) return success.data;
+      if (success.data && Array.isArray(success.data.accountIntegrations)) return success.data.accountIntegrations;
+    }
+    if (body.data && Array.isArray(body.data.accountIntegrations)) return body.data.accountIntegrations;
+    if (Array.isArray(body.data)) return body.data;
+    return [];
+  }
+
+  async function fetchJson(url) {
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url.split('?')[0]}`);
+    return res.json();
+  }
+
+  async function runWithLimit(items, limit, worker) {
+    let index = 0;
+    const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (index < items.length) {
+        const current = items[index++];
+        await worker(current);
+      }
+    });
+    await Promise.all(runners);
+  }
+
+  // Legacy per-campaign flags (ga/ua/gtm/clicktale) live outside omniIntegrations
+  function legacyCampaignIntegrations(integrations) {
+    if (!integrations || typeof integrations !== 'object') return [];
+    const labels = { ga: 'Google Analytics (legacy)', ua: 'Universal Analytics', gtm: 'Google Tag Manager', clicktale: 'Clicktale' };
+    return Object.keys(integrations)
+      .filter((key) => integrations[key] && integrations[key].enabled === true)
+      .map((key) => labels[key] || key);
+  }
+
+  function summarizeCampaignIntegrations(detail) {
+    const omni = Array.isArray(detail.omniIntegrations) ? detail.omniIntegrations : [];
+    return {
+      omni: omni.map((row) => ({
+        accountIntegrationId: row.accountIntegrationId,
+        integrationId: row.integrationId,
+        name: row.name || `Integration ${row.integrationId}`,
+        isActive: row.isActive !== false,
+        isSegment: !!(row.settings && row.settings.isSegment)
+      })),
+      legacy: legacyCampaignIntegrations(detail.integrations)
+    };
+  }
+
+  async function loadCampaignIntegrations(accountId, includePaused, onProgress) {
+    const qs = (extra) => new URLSearchParams({ accountId, ...extra }).toString();
+
+    const [integrationsBody, ...lists] = await Promise.all([
+      fetchJson(`/omni/account-integrations?${qs({ pageSize: 500 })}`).catch((err) => ({ __error: err.message })),
+      ...CAMPAIGN_TYPES.map((type) =>
+        fetchJson(`/campaign?${qs({ type, filter: 'active', meta: 1, platform: 'website' })}`)
+          .then((data) => extractCampaignItems(data).map((c) => ({ ...c, _type: type })))
+          .catch(() => [])
+      )
+    ]);
+
+    const seen = new Set();
+    const campaigns = [];
+    lists.flat().forEach((c) => {
+      if (c && c.id != null && !seen.has(c.id)) {
+        seen.add(c.id);
+        campaigns.push(c);
+      }
+    });
+
+    const wanted = campaigns.filter((c) => {
+      const status = String(c.status || '').toUpperCase();
+      return includePaused || status === 'RUNNING';
+    });
+
+    const rows = [];
+    let done = 0;
+    await runWithLimit(wanted, CAMPAIGN_DETAIL_CONCURRENCY, async (campaign) => {
+      let detail = null;
+      let error = null;
+      try {
+        detail = await fetchJson(`/campaign/${campaign.id}?${qs({ skipReportsData: true })}`);
+      } catch (err) {
+        error = err.message;
+      }
+      rows.push({
+        id: campaign.id,
+        name: campaign.name || (detail && detail.name) || '',
+        type: campaign.type || campaign._type,
+        status: campaign.status || (detail && detail.status) || '',
+        integrations: detail ? summarizeCampaignIntegrations(detail) : { omni: [], legacy: [] },
+        error
+      });
+      done += 1;
+      onProgress(done, wanted.length);
+    });
+
+    rows.sort((a, b) => Number(b.id) - Number(a.id));
+
+    return {
+      accountId,
+      fetchedAt: new Date().toISOString(),
+      includePaused,
+      accountIntegrations: integrationsBody && integrationsBody.__error ? [] : extractOmniIntegrations(integrationsBody),
+      accountIntegrationsError: integrationsBody && integrationsBody.__error ? integrationsBody.__error : null,
+      totalActiveListed: campaigns.length,
+      campaigns: rows
+    };
+  }
+
+  function renderAccountIntegrations(list, error) {
+    const box = document.getElementById('vwoAccIntList');
+    document.getElementById('vwoAccIntCount').textContent = error ? '' : `(${list.length})`;
+    if (error) {
+      box.innerHTML = `<div class="vwo-ff-empty">Could not load: ${escapeHtml(error)}</div>`;
+      return;
+    }
+    if (!list.length) {
+      box.innerHTML = '<div class="vwo-ff-empty">No integrations configured</div>';
+      return;
+    }
+    box.innerHTML = list.map((parent) => {
+      const connectors = Array.isArray(parent.connectors) ? parent.connectors : [];
+      const features = parent.features || {};
+      const kinds = Object.keys(features).filter((k) => features[k] === true);
+      const connectorHtml = connectors.length
+        ? `<div class="vwo-ci-connectors">${connectors.map((c) => {
+            const type = c.type || (c.integration && c.integration.type) || '';
+            const status = c.connectionStatus || c.status || '';
+            return `• ${escapeHtml(c.name || `#${c.id}`)} <span class="vwo-ci-int-meta">${escapeHtml([type, status, c.id ? `id ${c.id}` : ''].filter(Boolean).join(' · '))}</span>`;
+          }).join('<br>')}</div>`
+        : '';
+      return `<div class="vwo-ci-int">
+        <span class="vwo-ci-int-name">${escapeHtml(parent.name || `Integration ${parent.id}`)}</span>
+        <span class="vwo-ci-int-meta">${escapeHtml([parent.status, kinds.join('/'), `${connectors.length} connector(s)`].filter(Boolean).join(' · '))}</span>
+        ${connectorHtml}
+      </div>`;
+    }).join('');
+  }
+
+  function renderIntegrationUsage(rows) {
+    const box = document.getElementById('vwoIntUsageList');
+    const usage = new Map();
+    rows.forEach((row) => {
+      const names = new Set([
+        ...row.integrations.omni.map((o) => o.name),
+        ...row.integrations.legacy
+      ]);
+      names.forEach((name) => {
+        if (!usage.has(name)) usage.set(name, []);
+        usage.get(name).push(row.id);
+      });
+    });
+    if (!usage.size) {
+      box.innerHTML = '<div class="vwo-ff-empty">No integrations used by these campaigns</div>';
+      return;
+    }
+    box.innerHTML = [...usage.entries()]
+      .sort((a, b) => b[1].length - a[1].length)
+      .map(([name, ids]) => `<div class="vwo-ci-int">
+        <span class="vwo-ci-int-name">${escapeHtml(name)}</span>
+        <span class="vwo-ci-int-meta">${ids.length} campaign(s): ${escapeHtml(ids.join(', '))}</span>
+      </div>`)
+      .join('');
+  }
+
+  function renderCampaignRows(rows, accountId) {
+    const body = document.getElementById('vwoRunningCampBody');
+    document.getElementById('vwoRunningCampCount').textContent = `(${rows.length})`;
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="5" class="vwo-ff-empty">No matching campaigns</td></tr>';
+      return;
+    }
+    const base = getVwoBaseUrl();
+    body.innerHTML = rows.map((row) => {
+      const chips = [
+        ...row.integrations.omni.map((o) =>
+          `<span class="vwo-ci-chip${o.isActive ? '' : ' vwo-ci-chip-off'}" title="integrationId ${escapeHtml(o.integrationId)} · accountIntegrationId ${escapeHtml(o.accountIntegrationId)}${o.isSegment ? ' · segment' : ''}">${escapeHtml(o.name)}</span>`),
+        ...row.integrations.legacy.map((name) => `<span class="vwo-ci-chip vwo-ci-chip-legacy">${escapeHtml(name)}</span>`)
+      ];
+      const intCell = row.error
+        ? `<span class="vwo-ci-error">${escapeHtml(row.error)}</span>`
+        : (chips.length ? chips.join('') : '<span class="vwo-ci-int-meta">None</span>');
+      const link = `${base}#/test/${encodeURIComponent(row.type)}/${encodeURIComponent(row.id)}/report?accountId=${encodeURIComponent(accountId)}`;
+      return `<tr>
+        <td><a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(row.id)}</a></td>
+        <td>${escapeHtml(row.name)}</td>
+        <td>${escapeHtml(row.type)}</td>
+        <td>${escapeHtml(row.status)}</td>
+        <td>${intCell}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function resolveCampIntAccountId() {
+    return new Promise((resolve) => {
+      const fromPage = typeof getCurrentAccountIdFromPage === 'function' ? getCurrentAccountIdFromPage() : '';
+      if (/^\d+$/.test(fromPage)) {
+        resolve(fromPage);
+        return;
+      }
+      fetch('/login')
+        .then((r) => r.json())
+        .then((data) => resolve(String(data.accountId || (data.currentAccount && data.currentAccount.id) || '')))
+        .catch(() => resolve(''));
+    });
+  }
+
+  async function fetchAndShowCampaignIntegrations() {
+    if (vwoCampIntLoading) return;
+    vwoCampIntLoading = true;
+    const statusEl = document.getElementById('vwoCampIntStatus');
+    const timeEl = document.getElementById('vwoCampIntFetchTime');
+    const includePaused = document.getElementById('vwoCampIntIncludePaused').checked;
+    const start = Date.now();
+    statusEl.className = 'vwo-ci-status';
+    statusEl.textContent = 'Fetching campaigns and integrations…';
+    timeEl.textContent = '';
+
+    try {
+      const accountId = await resolveCampIntAccountId();
+      if (!accountId) throw new Error('Could not resolve account ID');
+
+      const data = await loadCampaignIntegrations(accountId, includePaused, (done, total) => {
+        statusEl.textContent = `Fetching campaign details… ${done}/${total}`;
+      });
+      vwoCampIntData = data;
+
+      renderAccountIntegrations(data.accountIntegrations, data.accountIntegrationsError);
+      renderIntegrationUsage(data.campaigns);
+      renderCampaignRows(data.campaigns, accountId);
+
+      const failed = data.campaigns.filter((r) => r.error).length;
+      statusEl.textContent = `Account ${accountId} · ${data.campaigns.length} ${includePaused ? 'active-list' : 'running'} campaign(s)` +
+        (failed ? ` · ${failed} detail fetch(es) failed` : '');
+      timeEl.textContent = `Fetched in ${Date.now() - start}ms · ${new Date().toLocaleTimeString()}`;
+    } catch (err) {
+      statusEl.className = 'vwo-ci-status vwo-ci-error';
+      statusEl.textContent = 'Error: ' + err.message;
+    } finally {
+      vwoCampIntLoading = false;
+    }
+  }
+
+  function initCampaignIntegrationsTab() {
+    if (!vwoCampIntData) fetchAndShowCampaignIntegrations();
+  }
+
+  document.getElementById('vwoRefreshCampInt').addEventListener('click', fetchAndShowCampaignIntegrations);
+  document.getElementById('vwoCampIntIncludePaused').addEventListener('change', fetchAndShowCampaignIntegrations);
+  document.getElementById('vwoCopyCampInt').addEventListener('click', function () {
+    if (!vwoCampIntData) return;
+    navigator.clipboard.writeText(JSON.stringify(vwoCampIntData, null, 2)).then(() => {
+      const btn = this;
+      const original = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = original; }, 1200);
+    }).catch(() => {});
   });
 
   function renderIpList(listEl, items) {
