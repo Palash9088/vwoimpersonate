@@ -318,7 +318,8 @@ let VWoImpLoginData = {
                 console.warn('Chrome storage error:', chrome.runtime.lastError);
                 return;
               }
-              
+
+              syncCampIntCacheForAccount(accountId);
               VWoImpLoginData.currentAccountId = accountId;
 
               if (skipImpersonationUI !== true) {
@@ -489,6 +490,61 @@ function safeStorageAccess(callback) {
   }
 }
 
+const VWO_CAMP_INT_CACHE_KEY = 'vwoCampIntCache';
+
+function campIntStorage(run) {
+  return new Promise((resolve) => {
+    if (!isExtensionContextValid() || !chrome.storage || !chrome.storage.local) {
+      resolve(null);
+      return;
+    }
+    try {
+      run(resolve);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+function readCampIntCache() {
+  return campIntStorage((resolve) => {
+    chrome.storage.local.get([VWO_CAMP_INT_CACHE_KEY], (result) => {
+      if (chrome.runtime.lastError) {
+        resolve(null);
+        return;
+      }
+      const cached = result && result[VWO_CAMP_INT_CACHE_KEY];
+      resolve(cached && typeof cached === 'object' ? cached : null);
+    });
+  });
+}
+
+function writeCampIntCache(data) {
+  return campIntStorage((resolve) => {
+    chrome.storage.local.set({ [VWO_CAMP_INT_CACHE_KEY]: data }, () => {
+      resolve(!chrome.runtime.lastError);
+    });
+  });
+}
+
+function clearCampIntCache() {
+  return campIntStorage((resolve) => {
+    chrome.storage.local.remove(VWO_CAMP_INT_CACHE_KEY, () => {
+      resolve(!chrome.runtime.lastError);
+    });
+  });
+}
+
+function syncCampIntCacheForAccount(accountId) {
+  const id = String(accountId || '').trim();
+  if (!id) return Promise.resolve();
+  return readCampIntCache().then((cached) => {
+    if (cached && String(cached.accountId || '') !== id) {
+      return clearCampIntCache();
+    }
+  });
+}
+
 // Function to check current account status and update UI accordingly
 function checkCurrentAccountStatus() {
   if (window.__vwoImpSwitching) return;
@@ -523,13 +579,15 @@ function checkCurrentAccountStatus() {
                 console.warn('Chrome storage error:', chrome.runtime.lastError);
                 return;
               }
-              
+
+              syncCampIntCacheForAccount(apiAccountId);
               VWoImpLoginData.currentAccountId = apiAccountId;
               changeColorOfheader(apiAccountId);
               showImpersonateStatus();
               updateImpersonateButtonsVisibility();
             });
           } else {
+            syncCampIntCacheForAccount(apiAccountId);
             VWoImpLoginData.currentAccountId = apiAccountId;
             changeColorOfheader(apiAccountId);
             showImpersonateStatus();
@@ -545,6 +603,7 @@ function checkCurrentAccountStatus() {
 
 // Function to update account settings when switching accounts
 function updateAccountSettings(accountId) {
+  syncCampIntCacheForAccount(accountId);
   safeStorageAccess(() => {
     chrome.storage.local.set({ currentAccountId: accountId }, function() {
       if (chrome.runtime.lastError) {
@@ -2334,6 +2393,30 @@ function initializeModal() {
       .join('');
   }
 
+  function renderCampIntData(data, accountId, elapsedMs) {
+    const statusEl = document.getElementById('vwoCampIntStatus');
+    const timeEl = document.getElementById('vwoCampIntFetchTime');
+    const includePaused = !!data.includePaused;
+
+    renderAccountIntegrations(data.accountIntegrations || [], data.accountIntegrationsError);
+    renderIntegrationUsage(data.campaigns || []);
+    renderCampaignRows(data.campaigns || [], accountId);
+
+    const failed = (data.campaigns || []).filter((r) => r.error).length;
+    statusEl.className = 'vwo-ci-status';
+    statusEl.textContent = `Account ${accountId} · ${(data.campaigns || []).length} ${includePaused ? 'active-list' : 'running'} campaign(s)` +
+      (failed ? ` · ${failed} detail fetch(es) failed` : '');
+
+    if (elapsedMs != null) {
+      timeEl.textContent = `Fetched in ${elapsedMs}ms · ${new Date().toLocaleTimeString()}`;
+    } else {
+      const fetchedAt = data.fetchedAt ? new Date(data.fetchedAt) : null;
+      timeEl.textContent = fetchedAt && !Number.isNaN(fetchedAt.getTime())
+        ? fetchedAt.toLocaleTimeString()
+        : '';
+    }
+  }
+
   function renderCampaignRows(rows, accountId) {
     const body = document.getElementById('vwoRunningCampBody');
     document.getElementById('vwoRunningCampCount').textContent = `(${rows.length})`;
@@ -2395,15 +2478,8 @@ function initializeModal() {
         statusEl.textContent = `Fetching campaign details… ${done}/${total}`;
       });
       vwoCampIntData = data;
-
-      renderAccountIntegrations(data.accountIntegrations, data.accountIntegrationsError);
-      renderIntegrationUsage(data.campaigns);
-      renderCampaignRows(data.campaigns, accountId);
-
-      const failed = data.campaigns.filter((r) => r.error).length;
-      statusEl.textContent = `Account ${accountId} · ${data.campaigns.length} ${includePaused ? 'active-list' : 'running'} campaign(s)` +
-        (failed ? ` · ${failed} detail fetch(es) failed` : '');
-      timeEl.textContent = `Fetched in ${Date.now() - start}ms · ${new Date().toLocaleTimeString()}`;
+      await writeCampIntCache(data);
+      renderCampIntData(data, accountId, Date.now() - start);
     } catch (err) {
       statusEl.className = 'vwo-ci-status vwo-ci-error';
       statusEl.textContent = 'Error: ' + err.message;
@@ -2412,8 +2488,40 @@ function initializeModal() {
     }
   }
 
-  function initCampaignIntegrationsTab() {
-    if (!vwoCampIntData) fetchAndShowCampaignIntegrations();
+  async function initCampaignIntegrationsTab() {
+    if (vwoCampIntLoading) return;
+    vwoCampIntLoading = true;
+
+    let shouldFetch = false;
+    try {
+      const accountId = await resolveCampIntAccountId();
+      if (vwoCampIntData && accountId && String(vwoCampIntData.accountId) === String(accountId)) {
+        const pausedEl = document.getElementById('vwoCampIntIncludePaused');
+        if (pausedEl) pausedEl.checked = !!vwoCampIntData.includePaused;
+        renderCampIntData(vwoCampIntData, accountId);
+      } else {
+        vwoCampIntData = null;
+
+        if (!accountId) {
+          shouldFetch = true;
+        } else {
+          const cached = await readCampIntCache();
+          if (cached && String(cached.accountId) === String(accountId) && Array.isArray(cached.campaigns)) {
+            const pausedEl = document.getElementById('vwoCampIntIncludePaused');
+            if (pausedEl) pausedEl.checked = !!cached.includePaused;
+            vwoCampIntData = cached;
+            renderCampIntData(cached, accountId);
+          } else {
+            if (cached) await clearCampIntCache();
+            shouldFetch = true;
+          }
+        }
+      }
+    } finally {
+      vwoCampIntLoading = false;
+    }
+
+    if (shouldFetch) fetchAndShowCampaignIntegrations();
   }
 
   document.getElementById('vwoRefreshCampInt').addEventListener('click', fetchAndShowCampaignIntegrations);
