@@ -490,7 +490,28 @@ function safeStorageAccess(callback) {
   }
 }
 
-const VWO_CAMP_INT_CACHE_KEY = 'vwoCampIntCache';
+const VWO_CAMP_INT_CACHE_KEY = 'vwoCampIntCacheByAccount';
+const VWO_CAMP_INT_CACHE_TTL_MS = 15 * 60 * 1000;
+const VWO_CAMP_INT_CACHE_MAX_ACCOUNTS = 5;
+
+function isCampIntCacheFresh(cached) {
+  if (!cached || !cached.fetchedAt) return false;
+  const fetchedAt = Date.parse(cached.fetchedAt);
+  return Number.isFinite(fetchedAt) && (Date.now() - fetchedAt) < VWO_CAMP_INT_CACHE_TTL_MS;
+}
+
+function pruneCampIntCacheMap(stored) {
+  const fresh = Object.keys(stored || {})
+    .map((accountId) => stored[accountId])
+    .filter((entry) => entry && isCampIntCacheFresh(entry) && Array.isArray(entry.campaigns))
+    .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))
+    .slice(0, VWO_CAMP_INT_CACHE_MAX_ACCOUNTS);
+  const next = {};
+  fresh.forEach((entry) => {
+    next[String(entry.accountId)] = entry;
+  });
+  return next;
+}
 
 function campIntStorage(run) {
   return new Promise((resolve) => {
@@ -506,43 +527,54 @@ function campIntStorage(run) {
   });
 }
 
-function readCampIntCache() {
+function readCampIntCacheMap() {
   return campIntStorage((resolve) => {
-    chrome.storage.local.get([VWO_CAMP_INT_CACHE_KEY], (result) => {
+    chrome.storage.local.get([VWO_CAMP_INT_CACHE_KEY, 'vwoCampIntCache'], (result) => {
       if (chrome.runtime.lastError) {
-        resolve(null);
+        resolve({});
         return;
       }
-      const cached = result && result[VWO_CAMP_INT_CACHE_KEY];
-      resolve(cached && typeof cached === 'object' ? cached : null);
+      const map = result && result[VWO_CAMP_INT_CACHE_KEY];
+      const stored = map && typeof map === 'object' && !Array.isArray(map) ? { ...map } : {};
+      const legacy = result && result.vwoCampIntCache;
+      if (legacy && typeof legacy === 'object' && legacy.accountId != null && !stored[String(legacy.accountId)]) {
+        stored[String(legacy.accountId)] = legacy;
+      }
+      resolve(pruneCampIntCacheMap(stored));
     });
   });
+}
+
+async function readCampIntCacheForAccount(accountId) {
+  const requestAccountId = String(accountId || '').trim();
+  if (!requestAccountId) return null;
+  const stored = await readCampIntCacheMap();
+  const cached = stored[requestAccountId];
+  if (
+    cached &&
+    String(cached.accountId || '') === requestAccountId &&
+    Array.isArray(cached.campaigns) &&
+    isCampIntCacheFresh(cached)
+  ) {
+    return cached;
+  }
+  return null;
 }
 
 function writeCampIntCache(data) {
-  return campIntStorage((resolve) => {
-    chrome.storage.local.set({ [VWO_CAMP_INT_CACHE_KEY]: data }, () => {
+  const accountId = String(data && data.accountId || '').trim();
+  if (!accountId) return Promise.resolve(false);
+  return readCampIntCacheMap().then((stored) => campIntStorage((resolve) => {
+    stored[accountId] = data;
+    const next = pruneCampIntCacheMap(stored);
+    chrome.storage.local.set({ [VWO_CAMP_INT_CACHE_KEY]: next }, () => {
       resolve(!chrome.runtime.lastError);
     });
-  });
+  }));
 }
 
-function clearCampIntCache() {
-  return campIntStorage((resolve) => {
-    chrome.storage.local.remove(VWO_CAMP_INT_CACHE_KEY, () => {
-      resolve(!chrome.runtime.lastError);
-    });
-  });
-}
-
-function syncCampIntCacheForAccount(accountId) {
-  const id = String(accountId || '').trim();
-  if (!id) return Promise.resolve();
-  return readCampIntCache().then((cached) => {
-    if (cached && String(cached.accountId || '') !== id) {
-      return clearCampIntCache();
-    }
-  });
+function syncCampIntCacheForAccount() {
+  return Promise.resolve();
 }
 
 // Function to check current account status and update UI accordingly
@@ -2445,18 +2477,21 @@ function initializeModal() {
     }).join('');
   }
 
+  function accountIdOnThisRequest() {
+    const hashMatch = (window.location.hash || '').match(/[?&#]accountId=([0-9]+)/);
+    if (hashMatch) return hashMatch[1];
+    const searchMatch = (window.location.search || '').match(/[?&]accountId=([0-9]+)/);
+    if (searchMatch) return searchMatch[1];
+    return '';
+  }
+
   function resolveCampIntAccountId() {
-    return new Promise((resolve) => {
-      const fromPage = typeof getCurrentAccountIdFromPage === 'function' ? getCurrentAccountIdFromPage() : '';
-      if (/^\d+$/.test(fromPage)) {
-        resolve(fromPage);
-        return;
-      }
-      fetch('/login')
-        .then((r) => r.json())
-        .then((data) => resolve(String(data.accountId || (data.currentAccount && data.currentAccount.id) || '')))
-        .catch(() => resolve(''));
-    });
+    const requestedAccountId = accountIdOnThisRequest();
+    if (requestedAccountId) return Promise.resolve(requestedAccountId);
+    return fetch('/login', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((data) => String(data.accountId || (data.currentAccount && data.currentAccount.id) || ''))
+      .catch(() => '');
   }
 
   async function fetchAndShowCampaignIntegrations() {
@@ -2495,7 +2530,8 @@ function initializeModal() {
     let shouldFetch = false;
     try {
       const accountId = await resolveCampIntAccountId();
-      if (vwoCampIntData && accountId && String(vwoCampIntData.accountId) === String(accountId)) {
+      const memoryMatches = vwoCampIntData && accountId && String(vwoCampIntData.accountId) === String(accountId) && isCampIntCacheFresh(vwoCampIntData);
+      if (memoryMatches) {
         const pausedEl = document.getElementById('vwoCampIntIncludePaused');
         if (pausedEl) pausedEl.checked = !!vwoCampIntData.includePaused;
         renderCampIntData(vwoCampIntData, accountId);
@@ -2505,14 +2541,13 @@ function initializeModal() {
         if (!accountId) {
           shouldFetch = true;
         } else {
-          const cached = await readCampIntCache();
-          if (cached && String(cached.accountId) === String(accountId) && Array.isArray(cached.campaigns)) {
+          const cached = await readCampIntCacheForAccount(accountId);
+          if (cached) {
             const pausedEl = document.getElementById('vwoCampIntIncludePaused');
             if (pausedEl) pausedEl.checked = !!cached.includePaused;
             vwoCampIntData = cached;
             renderCampIntData(cached, accountId);
           } else {
-            if (cached) await clearCampIntCache();
             shouldFetch = true;
           }
         }
