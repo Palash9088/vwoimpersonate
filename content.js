@@ -490,7 +490,28 @@ function safeStorageAccess(callback) {
   }
 }
 
-const VWO_CAMP_INT_CACHE_KEY = 'vwoCampIntCache';
+const VWO_CAMP_INT_CACHE_KEY = 'vwoCampIntCacheByAccount';
+const VWO_CAMP_INT_CACHE_TTL_MS = 15 * 60 * 1000;
+const VWO_CAMP_INT_CACHE_MAX_ACCOUNTS = 5;
+
+function isCampIntCacheFresh(cached) {
+  if (!cached || !cached.fetchedAt) return false;
+  const fetchedAt = Date.parse(cached.fetchedAt);
+  return Number.isFinite(fetchedAt) && (Date.now() - fetchedAt) < VWO_CAMP_INT_CACHE_TTL_MS;
+}
+
+function pruneCampIntCacheMap(stored) {
+  const fresh = Object.keys(stored || {})
+    .map((accountId) => stored[accountId])
+    .filter((entry) => entry && isCampIntCacheFresh(entry) && Array.isArray(entry.campaigns))
+    .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))
+    .slice(0, VWO_CAMP_INT_CACHE_MAX_ACCOUNTS);
+  const next = {};
+  fresh.forEach((entry) => {
+    next[String(entry.accountId)] = entry;
+  });
+  return next;
+}
 
 function campIntStorage(run) {
   return new Promise((resolve) => {
@@ -506,43 +527,54 @@ function campIntStorage(run) {
   });
 }
 
-function readCampIntCache() {
+function readCampIntCacheMap() {
   return campIntStorage((resolve) => {
-    chrome.storage.local.get([VWO_CAMP_INT_CACHE_KEY], (result) => {
+    chrome.storage.local.get([VWO_CAMP_INT_CACHE_KEY, 'vwoCampIntCache'], (result) => {
       if (chrome.runtime.lastError) {
-        resolve(null);
+        resolve({});
         return;
       }
-      const cached = result && result[VWO_CAMP_INT_CACHE_KEY];
-      resolve(cached && typeof cached === 'object' ? cached : null);
+      const map = result && result[VWO_CAMP_INT_CACHE_KEY];
+      const stored = map && typeof map === 'object' && !Array.isArray(map) ? { ...map } : {};
+      const legacy = result && result.vwoCampIntCache;
+      if (legacy && typeof legacy === 'object' && legacy.accountId != null && !stored[String(legacy.accountId)]) {
+        stored[String(legacy.accountId)] = legacy;
+      }
+      resolve(pruneCampIntCacheMap(stored));
     });
   });
+}
+
+async function readCampIntCacheForAccount(accountId) {
+  const requestAccountId = String(accountId || '').trim();
+  if (!requestAccountId) return null;
+  const stored = await readCampIntCacheMap();
+  const cached = stored[requestAccountId];
+  if (
+    cached &&
+    String(cached.accountId || '') === requestAccountId &&
+    Array.isArray(cached.campaigns) &&
+    isCampIntCacheFresh(cached)
+  ) {
+    return cached;
+  }
+  return null;
 }
 
 function writeCampIntCache(data) {
-  return campIntStorage((resolve) => {
-    chrome.storage.local.set({ [VWO_CAMP_INT_CACHE_KEY]: data }, () => {
+  const accountId = String(data && data.accountId || '').trim();
+  if (!accountId) return Promise.resolve(false);
+  return readCampIntCacheMap().then((stored) => campIntStorage((resolve) => {
+    stored[accountId] = data;
+    const next = pruneCampIntCacheMap(stored);
+    chrome.storage.local.set({ [VWO_CAMP_INT_CACHE_KEY]: next }, () => {
       resolve(!chrome.runtime.lastError);
     });
-  });
+  }));
 }
 
-function clearCampIntCache() {
-  return campIntStorage((resolve) => {
-    chrome.storage.local.remove(VWO_CAMP_INT_CACHE_KEY, () => {
-      resolve(!chrome.runtime.lastError);
-    });
-  });
-}
-
-function syncCampIntCacheForAccount(accountId) {
-  const id = String(accountId || '').trim();
-  if (!id) return Promise.resolve();
-  return readCampIntCache().then((cached) => {
-    if (cached && String(cached.accountId || '') !== id) {
-      return clearCampIntCache();
-    }
-  });
+function syncCampIntCacheForAccount() {
+  return Promise.resolve();
 }
 
 // Function to check current account status and update UI accordingly
@@ -1499,6 +1531,8 @@ function initializeModal() {
           <div class="vwo-verify-actions">
             <button type="button" id="vwoRefreshCampInt" class="vwo-btn vwo-btn-blue">↻ Fetch</button>
             <button type="button" id="vwoCopyCampInt" class="vwo-btn vwo-btn-outline">Copy JSON</button>
+            <button type="button" id="vwoDownloadTrackerJson" class="vwo-btn vwo-btn-outline">Save events JSON</button>
+            <button type="button" id="vwoCreateTrackerJson" class="vwo-btn vwo-btn-outline">Create events JSON</button>
             <label class="vwo-ci-toggle"><input type="checkbox" id="vwoCampIntIncludePaused"> Include paused / not started</label>
             <span id="vwoCampIntFetchTime" class="vwo-fetch-time"></span>
           </div>
@@ -2445,18 +2479,21 @@ function initializeModal() {
     }).join('');
   }
 
+  function accountIdOnThisRequest() {
+    const hashMatch = (window.location.hash || '').match(/[?&#]accountId=([0-9]+)/);
+    if (hashMatch) return hashMatch[1];
+    const searchMatch = (window.location.search || '').match(/[?&]accountId=([0-9]+)/);
+    if (searchMatch) return searchMatch[1];
+    return '';
+  }
+
   function resolveCampIntAccountId() {
-    return new Promise((resolve) => {
-      const fromPage = typeof getCurrentAccountIdFromPage === 'function' ? getCurrentAccountIdFromPage() : '';
-      if (/^\d+$/.test(fromPage)) {
-        resolve(fromPage);
-        return;
-      }
-      fetch('/login')
-        .then((r) => r.json())
-        .then((data) => resolve(String(data.accountId || (data.currentAccount && data.currentAccount.id) || '')))
-        .catch(() => resolve(''));
-    });
+    const requestedAccountId = accountIdOnThisRequest();
+    if (requestedAccountId) return Promise.resolve(requestedAccountId);
+    return fetch('/login', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((data) => String(data.accountId || (data.currentAccount && data.currentAccount.id) || ''))
+      .catch(() => '');
   }
 
   async function fetchAndShowCampaignIntegrations() {
@@ -2495,7 +2532,8 @@ function initializeModal() {
     let shouldFetch = false;
     try {
       const accountId = await resolveCampIntAccountId();
-      if (vwoCampIntData && accountId && String(vwoCampIntData.accountId) === String(accountId)) {
+      const memoryMatches = vwoCampIntData && accountId && String(vwoCampIntData.accountId) === String(accountId) && isCampIntCacheFresh(vwoCampIntData);
+      if (memoryMatches) {
         const pausedEl = document.getElementById('vwoCampIntIncludePaused');
         if (pausedEl) pausedEl.checked = !!vwoCampIntData.includePaused;
         renderCampIntData(vwoCampIntData, accountId);
@@ -2505,14 +2543,13 @@ function initializeModal() {
         if (!accountId) {
           shouldFetch = true;
         } else {
-          const cached = await readCampIntCache();
-          if (cached && String(cached.accountId) === String(accountId) && Array.isArray(cached.campaigns)) {
+          const cached = await readCampIntCacheForAccount(accountId);
+          if (cached) {
             const pausedEl = document.getElementById('vwoCampIntIncludePaused');
             if (pausedEl) pausedEl.checked = !!cached.includePaused;
             vwoCampIntData = cached;
             renderCampIntData(cached, accountId);
           } else {
-            if (cached) await clearCampIntCache();
             shouldFetch = true;
           }
         }
@@ -2534,6 +2571,188 @@ function initializeModal() {
       btn.textContent = 'Copied!';
       setTimeout(() => { btn.textContent = original; }, 1200);
     }).catch(() => {});
+  });
+
+  const TRACKER_EVENT_INTEGRATION_RE = /gtm|google tag manager|tealium|commanders\s*act|commandersact/i;
+
+  function omitCreatedUpdated(value) {
+    if (Array.isArray(value)) return value.map(omitCreatedUpdated);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    Object.keys(value).forEach((key) => {
+      if (key === 'createdAt' || key === 'updatedAt') return;
+      out[key] = omitCreatedUpdated(value[key]);
+    });
+    return out;
+  }
+
+  function extractTrackerConfigs(body) {
+    if (Array.isArray(body)) return body;
+    if (!body || typeof body !== 'object') return [];
+    if (Array.isArray(body.trackerConfigs)) return body.trackerConfigs;
+    const success = body.success;
+    if (success && typeof success === 'object') {
+      if (Array.isArray(success.trackerConfigs)) return success.trackerConfigs;
+      if (success.data && Array.isArray(success.data.trackerConfigs)) return success.data.trackerConfigs;
+    }
+    if (body.data && Array.isArray(body.data.trackerConfigs)) return body.data.trackerConfigs;
+    return [];
+  }
+
+  function isTrackerEventIntegration(parent, connector) {
+    const label = [
+      parent && parent.name,
+      parent && parent.id,
+      connector && connector.integrationId,
+      connector && connector.name,
+      connector && connector.integration && connector.integration.name
+    ].filter(Boolean).join(' ');
+    return TRACKER_EVENT_INTEGRATION_RE.test(label);
+  }
+
+  async function loadConnectorTrackerConfigs(accountId, connector) {
+    if (Array.isArray(connector.trackerConfigs)) {
+      return omitCreatedUpdated(connector.trackerConfigs);
+    }
+    const connectorId = connector.id;
+    if (connectorId == null) return [];
+    const qs = new URLSearchParams({ accountId }).toString();
+    const body = await fetchJson(`/omni/account-integration/${encodeURIComponent(connectorId)}/tracker-configs?${qs}`);
+    return omitCreatedUpdated(extractTrackerConfigs(body));
+  }
+
+  async function chooseTrackerEventsFile(accountId) {
+    if (typeof window.showSaveFilePicker !== 'function') {
+      throw new Error('This browser cannot open a file picker');
+    }
+    return window.showSaveFilePicker({
+      suggestedName: accountId ? `vwo-tracker-events-${accountId}.json` : 'vwo-tracker-events.json',
+      types: [{
+        description: 'JSON file',
+        accept: { 'application/json': ['.json'] }
+      }]
+    });
+  }
+
+  async function writeJsonToFile(fileHandle, data) {
+    const writable = await fileHandle.createWritable();
+    await writable.write(JSON.stringify(data, null, 2));
+    await writable.close();
+  }
+
+  function downloadJsonFile(filename, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function buildTrackerEventsPayload() {
+    const accountId = await resolveCampIntAccountId();
+    if (!accountId) throw new Error('Could not resolve account ID');
+
+    const qs = new URLSearchParams({ accountId, pageSize: 500 }).toString();
+    const integrationsBody = await fetchJson(`/omni/account-integrations?${qs}`);
+    const parents = extractOmniIntegrations(integrationsBody);
+    const trackerEvents = [];
+
+    for (const parent of parents) {
+      const connectors = Array.isArray(parent.connectors) ? parent.connectors : [];
+      const matched = connectors.filter((connector) => isTrackerEventIntegration(parent, connector));
+      if (!matched.length && !isTrackerEventIntegration(parent, null)) continue;
+
+      const events = [];
+      const seen = new Set();
+      for (const connector of matched) {
+        let trackerConfigs = [];
+        try {
+          trackerConfigs = await loadConnectorTrackerConfigs(accountId, connector);
+        } catch (_) {
+          trackerConfigs = [];
+        }
+        trackerConfigs.forEach((event) => {
+          const key = event && event.id != null ? String(event.id) : JSON.stringify(event);
+          if (seen.has(key)) return;
+          seen.add(key);
+          events.push(event);
+        });
+      }
+
+      trackerEvents.push({
+        name: parent.name || `Integration ${parent.id}`,
+        events
+      });
+    }
+
+    return {
+      accountId,
+      trackerEvents,
+      integrations: omitCreatedUpdated(parents)
+    };
+  }
+
+  async function exportTrackerEventsJson(mode) {
+    const btn = document.getElementById(mode === 'create' ? 'vwoCreateTrackerJson' : 'vwoDownloadTrackerJson');
+    const statusEl = document.getElementById('vwoCampIntStatus');
+    const original = btn.textContent;
+    btn.disabled = true;
+
+    let fileHandle = null;
+    if (mode !== 'create') {
+      btn.textContent = 'Choose file…';
+      statusEl.className = 'vwo-ci-status';
+      statusEl.textContent = 'Choose the JSON file to write into.';
+      try {
+        fileHandle = await chooseTrackerEventsFile();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = original;
+        if (err && err.name === 'AbortError') {
+          statusEl.textContent = 'File save cancelled.';
+          return;
+        }
+        statusEl.className = 'vwo-ci-status vwo-ci-error';
+        statusEl.textContent = 'Error: ' + err.message;
+        return;
+      }
+    }
+
+    btn.textContent = 'Preparing…';
+    statusEl.className = 'vwo-ci-status';
+    statusEl.textContent = 'Fetching integration events…';
+
+    try {
+      const payload = await buildTrackerEventsPayload();
+      const filename = `vwo-tracker-events-${payload.accountId}.json`;
+      if (fileHandle) {
+        await writeJsonToFile(fileHandle, payload);
+        btn.textContent = 'Saved!';
+        statusEl.textContent = `Account ${payload.accountId} · wrote ${payload.trackerEvents.length} tracker integration(s) to ${fileHandle.name}`;
+      } else {
+        downloadJsonFile(filename, payload);
+        btn.textContent = 'Created!';
+        statusEl.textContent = `Account ${payload.accountId} · created ${filename} in Downloads`;
+      }
+    } catch (err) {
+      statusEl.className = 'vwo-ci-status vwo-ci-error';
+      statusEl.textContent = 'Error: ' + err.message;
+      btn.textContent = original;
+    } finally {
+      btn.disabled = false;
+      setTimeout(() => { btn.textContent = original; }, 1200);
+    }
+  }
+
+  document.getElementById('vwoDownloadTrackerJson').addEventListener('click', function () {
+    exportTrackerEventsJson('pick');
+  });
+  document.getElementById('vwoCreateTrackerJson').addEventListener('click', function () {
+    exportTrackerEventsJson('create');
   });
 
   function renderIpList(listEl, items) {
