@@ -1430,6 +1430,7 @@ function initializeModal() {
         <button class="vwo-tablink" data-tab="login-response">/login Response</button>
         <button class="vwo-tablink" data-tab="account-verify">IP &amp; Timezone</button>
         <button class="vwo-tablink" data-tab="campaign-integrations">Campaigns &amp; Integrations</button>
+        <button class="vwo-tablink" data-tab="list-attributes">List Attributes</button>
         <button class="vwo-tablink" data-tab="converter">Timezone Converter</button>
         <button class="vwo-tablink" data-tab="grant-access">Grant Access</button>
       </div>
@@ -1549,6 +1550,47 @@ function initializeModal() {
               <tbody id="vwoRunningCampBody"><tr><td colspan="5" class="vwo-ff-empty">No data yet</td></tr></tbody>
             </table>
           </div>
+        </div>
+
+        <!-- List Attributes Tab -->
+        <div id="list-attributes-tab" class="vwo-tab-content">
+          <div class="vwo-verify-actions">
+            <button type="button" id="vwoRefreshListAttr" class="vwo-btn vwo-btn-blue">↻ Fetch</button>
+            <button type="button" id="vwoCopyListAttr" class="vwo-btn vwo-btn-outline">Copy JSON</button>
+            <label class="vwo-ci-toggle"><input type="checkbox" id="vwoListAttrCurrentOnly" checked> Current workspace only</label>
+            <span id="vwoListAttrFetchTime" class="vwo-fetch-time"></span>
+          </div>
+          <input type="text" id="vwoListAttrSearch" class="vwo-input" placeholder="🔍  Filter by name, ID, or description…" autocomplete="off" style="margin-bottom:10px">
+          <div id="vwoListAttrStatus" class="vwo-ci-status">Open this tab to load data.</div>
+
+          <div class="vwo-panel-title">Test Value</div>
+          <div class="vwo-la-test">
+            <select id="vwoListAttrTestList" class="vwo-input"><option value="">Fetch lists first</option></select>
+            <input type="text" id="vwoListAttrTestKey" class="vwo-input" placeholder="List key override (optional)" autocomplete="off">
+            <input type="text" id="vwoListAttrTestValue" class="vwo-input" placeholder="Value to test (attr)" autocomplete="off">
+            <button type="button" id="vwoListAttrTestBtn" class="vwo-btn vwo-btn-blue">Test</button>
+          </div>
+          <div id="vwoListAttrTestVerdict" class="vwo-la-verdict">Pick a list, enter a value, and click Test.</div>
+          <details class="vwo-grant-advanced vwo-la-test-details">
+            <summary>Response</summary>
+            <pre id="vwoListAttrTestResult" class="vwo-la-test-result">—</pre>
+          </details>
+
+          <div class="vwo-panel-title" style="margin-top:14px">Lists <span id="vwoListAttrCount" class="vwo-optional"></span></div>
+          <div class="vwo-ci-table-wrap vwo-la-table-wrap">
+            <table class="vwo-ci-table">
+              <thead id="vwoListAttrHead"></thead>
+              <tbody id="vwoListAttrBody"><tr><td class="vwo-ff-empty">No data yet</td></tr></tbody>
+            </table>
+          </div>
+          <details class="vwo-grant-advanced" style="margin-top:12px">
+            <summary>Raw /account/listAttribute JSON</summary>
+            <pre id="vwoListAttrRaw" class="vwo-json-viewer" style="margin-top:8px;max-height:220px">—</pre>
+          </details>
+          <details class="vwo-grant-advanced">
+            <summary>Usage</summary>
+            <div id="vwoListAttrUsage" class="vwo-ci-box"><div class="vwo-ff-empty">No data yet</div></div>
+          </details>
         </div>
 
         <!-- Timezone Converter Tab -->
@@ -1696,7 +1738,7 @@ function initializeModal() {
     .vwo-modal-body {
       background: #fff;
       border-radius: 12px;
-      width: 860px;
+      width: 980px;
       max-width: calc(100vw - 32px);
       max-height: 88vh;
       position: fixed;
@@ -2205,6 +2247,47 @@ function initializeModal() {
     }
     .vwo-ci-table td { padding: 7px 10px; border-bottom: 1px solid #eee; vertical-align: top; }
     .vwo-ci-table tr:last-child td { border-bottom: none; }
+    .vwo-la-table-wrap { max-height: none; overflow: visible; }
+    .vwo-la-test {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1.2fr auto;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .vwo-la-test .vwo-btn { width: auto; }
+    .vwo-la-verdict {
+      margin-top: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      background: #f3f3f6;
+      color: #555;
+    }
+    .vwo-la-verdict.vwo-la-in { background: #e7f6ec; color: #1b7a3a; }
+    .vwo-la-verdict.vwo-la-out { background: #fdecea; color: #b3261e; }
+    .vwo-la-verdict.vwo-la-unknown { background: #fff3e0; color: #8a4b00; }
+    .vwo-la-test-details { margin-top: 6px; }
+    .vwo-la-test-result {
+      margin: 8px 0 0;
+      padding: 8px 10px;
+      background: #fafafa;
+      border: 1px solid #e8e8f0;
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 11px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 180px;
+      overflow: auto;
+      color: #333;
+    }
+    .vwo-la-path {
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 11px;
+      word-break: break-all;
+      min-width: 180px;
+    }
     .vwo-ci-table a { color: #5130C1; text-decoration: none; }
     .vwo-ci-table a:hover { text-decoration: underline; }
   `;
@@ -2235,6 +2318,7 @@ function initializeModal() {
       if (this.dataset.tab === 'login-response') fetchAndShowLoginResponse();
       if (this.dataset.tab === 'account-verify') initAccountVerifyTab();
       if (this.dataset.tab === 'campaign-integrations') initCampaignIntegrationsTab();
+      if (this.dataset.tab === 'list-attributes') initListAttributesTab();
       if (this.dataset.tab === 'grant-access') initGrantAccessTab();
     });
   });
@@ -2558,6 +2642,295 @@ function initializeModal() {
 
     if (shouldFetch) fetchAndShowCampaignIntegrations();
   }
+
+  // List Attributes tab — same endpoints the app's Attributes List page uses
+  let vwoListAttrData = null;
+  let vwoListAttrLoading = false;
+
+  function pickField(obj, keys) {
+    for (const key of keys) {
+      const value = key.split('.').reduce((acc, part) => (acc == null ? undefined : acc[part]), obj);
+      if (value !== undefined && value !== null && value !== '') return value;
+    }
+    return undefined;
+  }
+
+  function formatListAttrDate(value) {
+    if (value === undefined) return '—';
+    const num = Number(value);
+    const date = Number.isFinite(num) && String(value).length >= 10
+      ? new Date(String(value).length === 10 ? num * 1000 : num)
+      : new Date(value);
+    return isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  }
+
+  function normalizeListAttributes(body) {
+    if (Array.isArray(body)) return body;
+    if (body && typeof body === 'object') {
+      for (const key of ['data', 'items', 'listAttributes', 'attributes']) {
+        if (Array.isArray(body[key])) return body[key];
+      }
+    }
+    return [];
+  }
+
+  function renderListAttrUsage(usage, error) {
+    const box = document.getElementById('vwoListAttrUsage');
+    if (error) {
+      box.innerHTML = `<div class="vwo-ff-empty">Could not load usage: ${escapeHtml(error)}</div>`;
+      return;
+    }
+    if (usage == null || (typeof usage === 'object' && !Object.keys(usage).length)) {
+      box.innerHTML = '<div class="vwo-ff-empty">No usage data</div>';
+      return;
+    }
+    if (typeof usage !== 'object') {
+      box.innerHTML = `<div class="vwo-ci-int">${escapeHtml(usage)}</div>`;
+      return;
+    }
+    box.innerHTML = Object.keys(usage).map((key) => {
+      const value = usage[key];
+      const shown = value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
+      return `<div class="vwo-ci-int"><span class="vwo-ci-int-name">${escapeHtml(key)}</span> <span class="vwo-ci-int-meta">${escapeHtml(shown)}</span></div>`;
+    }).join('');
+  }
+
+  function renderListAttrRows() {
+    const body = document.getElementById('vwoListAttrBody');
+    const countEl = document.getElementById('vwoListAttrCount');
+    if (!vwoListAttrData) return;
+
+    const currentOnly = document.getElementById('vwoListAttrCurrentOnly').checked;
+    const query = document.getElementById('vwoListAttrSearch').value.trim().toLowerCase();
+    const accountId = String(vwoListAttrData.accountId || '');
+
+    const rows = vwoListAttrData.lists.filter((item) => {
+      const ownerId = String(pickField(item, ['accountInfo.id', 'accountId']) ?? '');
+      if (currentOnly && accountId && ownerId && ownerId !== accountId) return false;
+      if (!query) return true;
+      const haystack = [item.id, item.name, item.description].map((v) => String(v ?? '').toLowerCase()).join(' ');
+      return haystack.includes(query);
+    });
+
+    const columns = [
+      { label: 'ID', get: (item) => item.id },
+      { label: 'Name', get: (item) => item.name },
+      { label: 'Description', get: (item) => item.description },
+      { label: 'File Path', get: (item) => item.filePath, className: 'vwo-la-path' },
+      { label: 'List Key', get: (item) => resolveListKey(item), className: 'vwo-la-path' },
+      {
+        label: 'Workspace',
+        get: (item) => {
+          const name = pickField(item, ['accountInfo.name']);
+          const id = pickField(item, ['accountInfo.id', 'accountId']);
+          return [name, id != null ? `#${id}` : ''].filter(Boolean).join(' ') || undefined;
+        }
+      },
+      { label: 'Size', get: (item) => pickField(item, ['count', 'size', 'totalCount', 'userCount', 'usersCount', 'listSize', 'totalRecords', 'recordCount']) },
+      { label: 'Status', get: (item) => pickField(item, ['status', 'processingStatus', 'uploadStatus', 'state']) },
+      {
+        label: 'Updated',
+        get: (item) => {
+          const value = pickField(item, ['updatedAt', 'modifiedOn', 'updatedOn', 'createdAt', 'createdOn']);
+          return value === undefined ? undefined : formatListAttrDate(value);
+        }
+      }
+    ];
+    const hasValue = (value) => value !== undefined && value !== null && value !== '';
+    const visible = columns.filter((col) => vwoListAttrData.lists.some((item) => hasValue(col.get(item))));
+
+    document.getElementById('vwoListAttrHead').innerHTML =
+      `<tr>${visible.map((col) => `<th>${escapeHtml(col.label)}</th>`).join('')}</tr>`;
+
+    countEl.textContent = `(${rows.length} of ${vwoListAttrData.lists.length})`;
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="${visible.length || 1}" class="vwo-ff-empty">No matching lists</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = rows.map((item) => `<tr>${visible.map((col) => {
+      const value = col.get(item);
+      const content = !hasValue(value) ? '' : (col.html ? col.html(value) : escapeHtml(value));
+      return `<td${col.className ? ` class="${col.className}"` : ''}>${content}</td>`;
+    }).join('')}</tr>`).join('');
+  }
+
+  // The `list` param for dev.visualwebsiteoptimizer.com/list is a short hex key (e.g. 6b2066586df62).
+  // Field name isn't documented, so try named fields, then any hex-looking string, then the file path.
+  const LIST_KEY_PATTERN = /^[0-9a-f]{8,32}$/i;
+
+  function resolveListKey(item) {
+    if (!item || typeof item !== 'object') return undefined;
+    for (const field of ['listKey', 'key', 'hash', 'listHash', 'listId', 'uid', 'uuid', 'fileKey', 'fileName']) {
+      const value = item[field];
+      if (typeof value === 'string' && LIST_KEY_PATTERN.test(value.replace(/\.[a-z0-9]+$/i, ''))) {
+        return value.replace(/\.[a-z0-9]+$/i, '');
+      }
+    }
+    for (const value of Object.values(item)) {
+      if (typeof value === 'string' && LIST_KEY_PATTERN.test(value)) return value;
+    }
+    if (typeof item.filePath === 'string') {
+      const match = item.filePath.match(/([0-9a-f]{8,32})(?:\.[a-z0-9]+)?(?:[?#].*)?$/i)
+        || item.filePath.match(/\/([0-9a-f]{8,32})(?=[/.]|$)/i);
+      if (match) return match[1];
+    }
+    return undefined;
+  }
+
+  function populateListAttrTestSelect() {
+    const select = document.getElementById('vwoListAttrTestList');
+    if (!select || !vwoListAttrData) return;
+    const previous = select.value;
+    const options = vwoListAttrData.lists
+      .map((item) => ({ key: resolveListKey(item), name: item.name || `#${item.id}` }))
+      .filter((opt) => opt.key);
+    select.innerHTML = options.length
+      ? options.map((opt) => `<option value="${escapeHtml(opt.key)}">${escapeHtml(opt.name)} · ${escapeHtml(opt.key)}</option>`).join('')
+      : '<option value="">No list key found — type one below</option>';
+    if (previous && options.some((opt) => opt.key === previous)) select.value = previous;
+  }
+
+  // /list responds 1 when the value is in the list and 0 when it isn't (plain or wrapped in JSON)
+  function parseListMembership(text) {
+    const raw = String(text || '').trim();
+    if (raw === '1' || raw === '0') return raw === '1';
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (_) { return null; }
+    const pick = (v) => {
+      if (v === 1 || v === '1' || v === true) return true;
+      if (v === 0 || v === '0' || v === false) return false;
+      return null;
+    };
+    const direct = pick(parsed);
+    if (direct !== null) return direct;
+    if (parsed && typeof parsed === 'object') {
+      const values = Object.values(parsed).map(pick).filter((v) => v !== null);
+      if (values.length === 1) return values[0];
+    }
+    return null;
+  }
+
+  function setListAttrVerdict(text, kind) {
+    const el = document.getElementById('vwoListAttrTestVerdict');
+    el.className = 'vwo-la-verdict' + (kind ? ` vwo-la-${kind}` : '');
+    el.textContent = text;
+  }
+
+  function runListAttrTest() {
+    const resultEl = document.getElementById('vwoListAttrTestResult');
+    const listKey = (document.getElementById('vwoListAttrTestKey').value.trim()
+      || document.getElementById('vwoListAttrTestList').value || '').trim();
+    const value = document.getElementById('vwoListAttrTestValue').value.trim();
+    const accountId = String((vwoListAttrData && vwoListAttrData.accountId) || '');
+
+    if (!accountId || !listKey || !value) {
+      setListAttrVerdict('Need account ID, list key, and a value to test.', 'unknown');
+      resultEl.textContent = '—';
+      return;
+    }
+
+    setListAttrVerdict('Testing…');
+    resultEl.textContent = '—';
+    const start = Date.now();
+
+    chrome.runtime.sendMessage(
+      { action: 'testListAttributeValue', accountId, listKey, value },
+      (response) => {
+        if (chrome.runtime.lastError || !response || response.error) {
+          const message = (chrome.runtime.lastError && chrome.runtime.lastError.message)
+            || (response && response.error) || 'No response';
+          setListAttrVerdict('Error: ' + message, 'out');
+          resultEl.textContent = response && response.url ? `${response.url}\n\n${message}` : message;
+          return;
+        }
+
+        let body = response.text || '';
+        try { body = JSON.stringify(JSON.parse(body), null, 2); } catch (_) {}
+        resultEl.textContent = `HTTP ${response.status} · ${Date.now() - start}ms\n${response.url}\n\n${body || '(empty response)'}`;
+
+        const member = response.ok ? parseListMembership(response.text) : null;
+        if (member === true) {
+          setListAttrVerdict(`✓ "${value}" is part of the list`, 'in');
+        } else if (member === false) {
+          setListAttrVerdict(`✗ "${value}" is not part of the list`, 'out');
+        } else {
+          setListAttrVerdict(
+            response.ok ? 'Unexpected response — open Response to see it' : `HTTP ${response.status} — open Response for details`,
+            'unknown'
+          );
+        }
+      }
+    );
+  }
+
+  async function fetchAndShowListAttributes() {
+    if (vwoListAttrLoading) return;
+    vwoListAttrLoading = true;
+    const statusEl = document.getElementById('vwoListAttrStatus');
+    const timeEl = document.getElementById('vwoListAttrFetchTime');
+    const rawEl = document.getElementById('vwoListAttrRaw');
+    const start = Date.now();
+    statusEl.className = 'vwo-ci-status';
+    statusEl.textContent = 'Fetching list attributes…';
+    timeEl.textContent = '';
+
+    try {
+      const accountId = await resolveCampIntAccountId();
+      const [listBody, usageResult] = await Promise.all([
+        fetchJson('/account/listAttribute'),
+        fetchJson('/account/list-attributes/usage')
+          .then((usage) => ({ usage }))
+          .catch((err) => ({ error: err.message }))
+      ]);
+
+      vwoListAttrData = {
+        accountId,
+        fetchedAt: new Date().toISOString(),
+        lists: normalizeListAttributes(listBody),
+        usage: usageResult.usage ?? null,
+        usageError: usageResult.error || null
+      };
+
+      rawEl.textContent = JSON.stringify(listBody, null, 2);
+      renderListAttrUsage(vwoListAttrData.usage, vwoListAttrData.usageError);
+      renderListAttrRows();
+      populateListAttrTestSelect();
+
+      statusEl.textContent = `Account ${accountId || '—'} · ${vwoListAttrData.lists.length} list(s) returned`;
+      timeEl.textContent = `Fetched in ${Date.now() - start}ms · ${new Date().toLocaleTimeString()}`;
+    } catch (err) {
+      statusEl.className = 'vwo-ci-status vwo-ci-error';
+      statusEl.textContent = 'Error: ' + err.message;
+      rawEl.textContent = 'Error: ' + err.message;
+    } finally {
+      vwoListAttrLoading = false;
+    }
+  }
+
+  function initListAttributesTab() {
+    if (!vwoListAttrData) fetchAndShowListAttributes();
+  }
+
+  document.getElementById('vwoRefreshListAttr').addEventListener('click', fetchAndShowListAttributes);
+  document.getElementById('vwoListAttrCurrentOnly').addEventListener('change', renderListAttrRows);
+  document.getElementById('vwoListAttrSearch').addEventListener('input', renderListAttrRows);
+  document.getElementById('vwoListAttrTestBtn').addEventListener('click', runListAttrTest);
+  document.getElementById('vwoListAttrTestValue').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runListAttrTest();
+    }
+  });
+  document.getElementById('vwoCopyListAttr').addEventListener('click', function () {
+    if (!vwoListAttrData) return;
+    navigator.clipboard.writeText(JSON.stringify(vwoListAttrData, null, 2)).then(() => {
+      const btn = this;
+      const original = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = original; }, 1200);
+    }).catch(() => {});
+  });
 
   document.getElementById('vwoRefreshCampInt').addEventListener('click', fetchAndShowCampaignIntegrations);
   document.getElementById('vwoCampIntIncludePaused').addEventListener('change', fetchAndShowCampaignIntegrations);

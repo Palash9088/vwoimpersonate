@@ -415,6 +415,26 @@ async function clearPageStorageInTab(tabId) {
 }
 
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
+  if (request.action === 'testListAttributeValue') {
+    const { accountId, listKey, value } = request;
+    const url = new URL('https://dev.visualwebsiteoptimizer.com/list');
+    url.searchParams.set('a', String(accountId));
+    url.searchParams.set('list', String(listKey));
+    url.searchParams.set('attr', String(value));
+    url.searchParams.set('accountId', String(accountId));
+
+    fetch(url.toString(), {
+      headers: { Accept: 'application/json, text/plain, */*' },
+      credentials: 'omit'
+    })
+      .then(async (response) => {
+        const text = await response.text();
+        sendResponse({ ok: response.ok, status: response.status, url: url.toString(), text });
+      })
+      .catch((error) => sendResponse({ error: error.message, url: url.toString() }));
+    return true;
+  }
+
   if (request.action === 'navigateAccess') {
     const url = request.url;
     const tabId = sender.tab && sender.tab.id;
